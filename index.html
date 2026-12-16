@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f5c2e">
+<title>JSK Sorter</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f4f5f3;color:#17201a;padding-bottom:90px}
+header{background:#0f5c2e;color:#fff;padding:10px 14px;display:flex;gap:8px;align-items:center;position:sticky;top:0;z-index:2}
+header b{flex:1}
+header button{background:none;color:#fff}
+header button.on{background:#fff;color:#0f5c2e}
+button,input,select{font:inherit}
+button{border:1px solid #c4cbc5;background:#fff;color:#17201a;border-radius:20px;padding:9px 14px;min-height:42px}
+button.on{background:#0f5c2e;border-color:#0f5c2e;color:#fff}
+main{padding:12px;max-width:640px;margin:auto}
+h3{margin:16px 0 6px;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.add{display:flex;gap:6px;margin-top:8px}
+.add input,.filters input,.filters select{flex:1;min-width:0;border:1px solid #c4cbc5;border-radius:10px;padding:9px;background:#fff}
+#preview{background:#111;color:#fff;border-radius:12px;min-height:200px;max-height:55vh;overflow:auto;text-align:center}
+#preview .docx-wrapper{padding:8px;background:#444}
+#preview section.docx{width:100%!important;min-height:0!important;padding:16px!important;margin:0 0 8px!important;color:#000;text-align:left}
+#preview section.docx table{max-width:100%}
+#preview canvas{max-height:none!important;width:100%;display:block;margin:0 auto 6px}
+#preview a{display:block}
+label{display:block;margin:8px 0}
+#preview img,#preview video,#preview canvas{max-width:100%;max-height:46vh}
+#preview a{color:#9fe0b5;padding:14px}
+#name{font-size:13px;margin:6px 0;word-break:break-all;color:#56605a}
+footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #ddd;padding:10px;display:flex;gap:8px}
+footer button{flex:1}
+#save{flex:2;font-weight:700}
+.row{background:#fff;border:1px solid #ddd;border-radius:12px;padding:10px;margin-top:8px;width:100%;text-align:left}
+.row small{display:block;color:#56605a}
+.filters{display:flex;flex-wrap:wrap;gap:6px}
+.hidden{display:none!important}
+#msg{padding:8px 14px;background:#fff3c4;font-size:14px}
+</style>
+</head>
+<body>
+<header><b>JSK Sorter</b><button id="tabSort">Sort</button><button id="tabFind">View results</button><button id="tabHome" aria-label="Folders">Folders</button></header>
+<div id="msg" class="hidden" role="status"></div>
+<main>
+  <section id="start">
+    <h3>1. Target folder (sorted files are saved here)</h3>
+    <button id="pick" class="on">Choose target folder</button>
+    <button id="resume" class="hidden">Reopen last folder</button>
+    <div id="target"></div>
+    <div id="tools" class="hidden">
+      <h3>2. Gather files from your archive</h3>
+      <p>Takes every file from every subfolder and puts it in <b>_Inbox</b> inside the target folder.</p>
+      <label><input type="checkbox" id="moveMode"> Move instead of copy (removes the originals)</label>
+      <button id="gather">Choose archive folder and gather</button>
+      <h3>3. Sort</h3>
+      <button id="go" class="on">Start sorting</button>
+    </div>
+  </section>
+  <section id="sort" class="hidden">
+    <div id="preview"></div>
+    <div id="name"></div>
+    <div id="form">
+      <h3>Sport</h3><div class="chips" id="c-sport"></div>
+      <div class="add"><input id="i-sport" placeholder="New sport"><button data-add="sport">Add</button></div>
+      <h3>Year or season</h3><div class="chips" id="c-year"></div>
+      <div class="add"><input id="i-year" placeholder="e.g. 1977 or 1976-1977"><button data-add="year">Add</button></div>
+      <h3>Who is in it (optional)</h3><div class="chips" id="c-people"></div>
+      <div class="add"><input id="i-people" placeholder="New name"><button data-add="people">Add</button></div>
+      <h3>Context (optional)</h3><div class="chips" id="c-context"></div>
+      <div class="add"><input id="i-context" placeholder="e.g. Cup final, team photo"><button data-add="context">Add</button></div>
+    </div>
+  </section>
+  <section id="find" class="hidden">
+    <div class="filters">
+      <input id="q" placeholder="Search names, context, file">
+      <select id="f-sport"></select><select id="f-year"></select><select id="f-people"></select><select id="f-context"></select><select id="f-type"></select>
+    </div>
+    <div id="results"></div>
+  </section>
+</main>
+<footer id="bar" class="hidden"><button id="undo">Undo</button><button id="skip">Skip</button><button id="save" class="on">Save and next</button></footer>
+<script src="pdf.min.js"></script>
+<script src="jszip.min.js"></script>
+<script src="docx-preview.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const INDEX='jsk-index.json', FIELDS=['sport','year','people','context'], MULTI=['people','context'];
+let root, data, queue=[], current=null, url=null, last=null, busy=false;
+const sel={sport:'',year:'',people:new Set(),context:new Set()};
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const clean=s=>s.replace(/[\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').replace(/^\.+|\.+$/g,'').trim();
+const say=t=>{$('msg').textContent=t||'';$('msg').classList.toggle('hidden',!t)};
+
+// remember the chosen folder between visits
+function idb(mode,fn){return new Promise((ok,no)=>{const r=indexedDB.open('jsk',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onerror=()=>no(r.error);
+  r.onsuccess=()=>{const q=fn(r.result.transaction('k',mode).objectStore('k'));q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}})}
+
+async function openRoot(h){
+  if(h.requestPermission && await h.requestPermission({mode:'readwrite'})!=='granted') return say('Permission is needed to move files.');
+  root=h;
+  let text=null;
+  try{text=await (await (await root.getFileHandle(INDEX)).getFile()).text()}catch(e){if(e.name!=='NotFoundError')throw e}
+  if(text){try{data=JSON.parse(text)}catch{return say('jsk-index.json is damaged. Restore a copy before continuing; nothing was changed.')}}
+  else data={vocab:{sport:['Football','Handball','Basketball','General'],year:['Unknown'],people:[],context:[]},items:[]};
+  try{await idb('readwrite',s=>s.put(h,'root'))}catch{}
+  data.gathered=data.gathered||[];data.origin=data.origin||{};last=null;
+  $('target').textContent='Target: '+root.name;$('tools').classList.remove('hidden');say('');
+}
+
+async function scan(){
+  queue=[];
+  const inbox=await root.getDirectoryHandle('_Inbox',{create:true});
+  async function walk(dir,path){for await(const [name,h] of dir.entries()){
+    if(name.startsWith('.'))continue;
+    if(h.kind==='directory')await walk(h,[...path,name]);else queue.push({path,name})}}
+  await walk(inbox,['_Inbox']);
+  queue.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+}
+
+async function dirFor(path,create){let d=root;for(const p of path)d=await d.getDirectoryHandle(p,{create});return d}
+async function exists(dir,name){try{await dir.getFileHandle(name);return true}catch(e){if(e.name==='NotFoundError')return false;throw e}}
+async function freeName(dir,name){
+  const i=name.lastIndexOf('.'), stem=i>0?name.slice(0,i):name, ext=i>0?name.slice(i):'';
+  let n=name,k=2;while(await exists(dir,n))n=`${stem} (${k++})${ext}`;return n;
+}
+async function copyInto(file,dest,wanted){
+  const name=await freeName(dest,wanted), out=await dest.getFileHandle(name,{create:true});
+  try{
+    const w=await out.createWritable();await file.stream().pipeTo(w);
+    if((await out.getFile()).size!==file.size)throw new Error('copy incomplete');
+  }catch(e){await dest.removeEntry(name);throw e}
+  return name;
+}
+
+// pull every file out of every level of the archive into _Inbox
+async function gather(source,moving){
+  if(await root.resolve(source)!==null)return say('The archive must be a different folder, not the target folder or one inside it.');
+  if(moving && await source.requestPermission({mode:'readwrite'})!=='granted')return say('Permission is needed to move files.');
+  const inbox=await root.getDirectoryHandle('_Inbox',{create:true}), list=[];
+  async function walk(dir,path){for await(const [name,h] of dir.entries()){
+    if(name.startsWith('.'))continue;
+    if(h.kind==='directory'){if(!await h.isSameEntry(root))await walk(h,[...path,name])}
+    else list.push({dir,h,name,path})}}
+  say('Looking through the folders…');
+  await walk(source,[source.name]);
+  const done=new Set(data.gathered);let added=0,skipped=0,failed=[];
+  for(const [n,f] of list.entries()){
+    say(`Gathering ${n+1} of ${list.length}…`);
+    try{
+      const file=await f.h.getFile(), origin=[...f.path,f.name].join('/'), key=`${origin}|${file.size}|${file.lastModified}`;
+      if(done.has(key)){skipped++;continue}
+      const name=await copyInto(file,inbox,f.name);
+      data.gathered.push(key);done.add(key);data.origin['_Inbox/'+name]=origin;added++;
+      if(moving)await f.dir.removeEntry(f.name);
+      if(added%25===0)await persist();
+    }catch(e){console.error(e);failed.push(f.name);if(e.name==='QuotaExceededError')break}
+  }
+  await persist();
+  say(`${added} file(s) ${moving?'moved':'copied'} to _Inbox, ${skipped} already gathered.`+(failed.length?` ${failed.length} failed: ${failed.slice(0,5).join(', ')}`:''));
+}
+
+// copy, check the size, and only then remove the original
+async function move(from,to){
+  const src=await dirFor(from.path), file=await (await src.getFileHandle(from.name)).getFile();
+  if(from.path.join('/')===to.join('/'))return {path:from.path,name:from.name};
+  const name=await copyInto(file,await dirFor(to,true),from.name);
+  await src.removeEntry(from.name);
+  return {path:to,name};
+}
+
+async function writeFile(name,text){const w=await (await root.getFileHandle(name,{create:true})).createWritable();await w.write(text);await w.close()}
+async function persist(){
+  await writeFile(INDEX,JSON.stringify(data,null,1));
+  const q=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return `"${s.replace(/"/g,'""')}"`};
+  await writeFile('jsk-index.csv','\ufeff'+['file,folder,sport,year,people,context',...data.items.map(i=>
+    [i.name,i.path.join('/'),i.sport,i.year,i.people.join('; '),i.context.join('; ')].map(q).join(','))].join('\n'));
+}
+
+function addValue(field,raw){
+  let v=raw.replace(/\s+/g,' ').trim(); if(field==='sport'||field==='year')v=clean(v);
+  if(!v)return;
+  const found=data.vocab[field].find(x=>norm(x)===norm(v));
+  if(found)v=found;else data.vocab[field].push(v);
+  if(MULTI.includes(field))sel[field].add(v);else sel[field]=v;
+  chips();
+}
+
+function chips(){
+  for(const f of FIELDS){
+    const box=$('c-'+f);box.textContent='';
+    const list=[...data.vocab[f]];
+    if(f==='year')list.sort((a,b)=>b.localeCompare(a));
+    if(MULTI.includes(f))list.sort((a,b)=>a.localeCompare(b));
+    for(const v of list){
+      const b=document.createElement('button');b.textContent=v;
+      const on=MULTI.includes(f)?sel[f].has(v):sel[f]===v; if(on)b.className='on';
+      b.onclick=()=>{if(MULTI.includes(f))on?sel[f].delete(v):sel[f].add(v);else sel[f]=on?'':v;chips()};
+      box.append(b);
+    }
+  }
+}
+
+async function preview(box,item){
+  if(url)URL.revokeObjectURL(url);
+  box.textContent='';
+  const file=await (await (await dirFor(item.path)).getFileHandle(item.name)).getFile();
+  url=URL.createObjectURL(file);
+  const ext=item.name.split('.').pop().toLowerCase(), add=(tag,props)=>box.appendChild(Object.assign(document.createElement(tag),props));
+  if(file.type.startsWith('image/'))add('img',{src:url,alt:item.name});
+  else if(file.type.startsWith('video/'))add('video',{src:url,controls:true,playsInline:true,preload:'metadata'});
+  else if(file.type.startsWith('audio/'))add('audio',{src:url,controls:true});
+  else if(ext==='pdf'){
+    try{
+      pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';
+      const doc=await pdfjsLib.getDocument({url,isEvalSupported:false}).promise;
+      let n=1;
+      const more=Object.assign(document.createElement('button'),{textContent:'Show next page'});
+      const draw=async()=>{const page=await doc.getPage(n++), vp=page.getViewport({scale:1.5});
+        const c=Object.assign(document.createElement('canvas'),{width:vp.width,height:vp.height});
+        await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;box.insertBefore(c,more);
+        more.textContent=`Show next page (${n-1} of ${doc.numPages} shown)`;if(n>doc.numPages)more.remove()};
+      box.append(more);more.onclick=draw;await draw();
+    }catch(e){console.error(e);add('p',{textContent:'This PDF could not be shown.'})}
+  }
+  else if(ext==='docx'){
+    try{
+      const holder=add('div',{});
+      await docx.renderAsync(file,holder,holder,{ignoreWidth:true,ignoreHeight:true,renderAltChunks:false});
+      holder.querySelectorAll('a[href]').forEach(l=>{if(!/^(https?:|#)/i.test(l.getAttribute('href')))l.removeAttribute('href')});
+    }catch(e){console.error(e);add('p',{textContent:'This document could not be shown.'})}
+  }
+  else add('p',{textContent:'No preview for this file type.'});
+  add('a',{href:url,download:item.name,textContent:'Open a copy of this file'});
+}
+
+async function loadCurrent(item){
+  current=item;
+  const e=item.entry;
+  sel.sport=e?e.sport:'';sel.year=e?e.year:'';
+  sel.people=new Set(e?e.people:[]);sel.context=new Set(e?e.context:[]);
+  chips();
+  const has=!!current;
+  $('form').classList.toggle('hidden',!has);$('save').disabled=$('skip').disabled=!has;
+  $('save').textContent=e?'Save changes':'Save and next';
+  const origin=e?e.origin:data.origin[[...item.path,item.name].join('/')];
+  $('name').textContent=(e?`${e.path.join('/')}/${e.name}`:`${item.name} (${queue.length} left)`)+(origin?` · was in ${origin}`:'');
+  await preview($('preview'),item);
+}
+async function next(){
+  if(queue.length)return loadCurrent(queue[0]);
+  current=null;$('preview').textContent='Inbox is empty. Add files to _Inbox, then tap Sort.';
+  $('name').textContent='';$('form').classList.add('hidden');$('save').disabled=$('skip').disabled=true;
+}
+
+async function guard(fn){
+  if(busy)return;busy=true;
+  try{await fn()}catch(e){console.error(e);say('Something went wrong: '+e.message+'. Check the folder before continuing.')}
+  busy=false;
+}
+
+$('save').onclick=()=>guard(async()=>{
+  if(!sel.sport||!sel.year)return say('Tap a sport and a year first.');
+  say('Saving…');
+  const old=current.entry||null, from={path:current.path,name:current.name};
+  const key=[...from.path,from.name].join('/'), origin=old?old.origin:data.origin[key];
+  const to=await move(from,[sel.sport,sel.year]);
+  const entry={...to,sport:sel.sport,year:sel.year,people:[...sel.people],context:[...sel.context],origin};
+  data.items=data.items.filter(i=>i!==old);data.items.push(entry);
+  await persist();
+  last={entry,from,old};
+  if(!old)queue=queue.filter(x=>x!==current);
+  say('Saved to '+to.path.join('/'));
+  if(old)show('find');else await next();
+});
+
+$('undo').onclick=()=>guard(async()=>{
+  if(!last)return say('Nothing to undo.');
+  const back=await move(last.entry,last.from.path);
+  data.items=data.items.filter(i=>i!==last.entry);
+  if(last.old)data.items.push({...last.old,...back});
+  else if(last.entry.origin)data.origin[[...back.path,back.name].join('/')]=last.entry.origin;
+  await persist();last=null;
+  await scan();const i=queue.findIndex(x=>x.name===back.name);if(i>0)queue.unshift(...queue.splice(i,1));
+  say('Undone.');await next();
+});
+
+$('skip').onclick=()=>guard(async()=>{
+  if(current.entry)return show('find');
+  queue.push(queue.shift());say('');await next();
+});
+
+function options(el,label,values){
+  const keep=el.value;el.textContent='';el.add(new Option(label,''));
+  values.forEach(v=>el.add(new Option(v,v)));el.value=values.includes(keep)?keep:'';
+}
+const TYPES={Images:/\.(jpe?g|png|gif|webp|heic|bmp)$/i,Videos:/\.(mp4|mov|3gp|mkv|webm|avi)$/i,Documents:/\.(pdf|docx?|xlsx?|pptx?|txt)$/i};
+let limit=100;
+function search(){
+  const words=norm($('q').value).split(' ').filter(Boolean), [s,y,p,c,t]=['sport','year','people','context','type'].map(f=>$('f-'+f).value);
+  const hits=data.items.filter(i=>(!s||i.sport===s)&&(!y||i.year===y)&&(!p||i.people.includes(p))&&(!c||i.context.includes(c))&&(!t||TYPES[t].test(i.name))&&
+    words.every(w=>norm([i.name,i.sport,i.year,i.origin||'',...i.people,...i.context].join(' ')).includes(w)));
+  const box=$('results');box.textContent=`${hits.length} item(s)`;
+  for(const i of hits.slice(0,limit)){
+    const b=document.createElement('button');b.className='row';b.textContent=[i.sport,i.year,...i.people,...i.context].join(' · ');
+    const small=document.createElement('small');small.textContent=i.name;b.append(small);
+    b.onclick=()=>guard(async()=>{show('sort',true);say('');await loadCurrent({path:i.path,name:i.name,entry:i});scrollTo(0,0)});
+    box.append(b);
+  }
+  if(hits.length>limit){const m=document.createElement('button');m.className='row';m.textContent='Show more';m.onclick=()=>{limit+=100;search()};box.append(m)}
+}
+
+function show(tab,keep){
+  if(!data)return;
+  for(const [id,t] of [['start','home'],['sort','sort'],['find','find']])$(id).classList.toggle('hidden',tab!==t);
+  $('bar').classList.toggle('hidden',tab!=='sort');
+  $('tabSort').className=tab==='sort'?'on':'';$('tabFind').className=tab==='find'?'on':'';$('tabHome').className=tab==='home'?'on':'';
+  if(tab!=='sort')$('preview').textContent='';
+  if(tab==='find'){const v=data.vocab;
+    options($('f-sport'),'All sports',v.sport);options($('f-year'),'All years',[...v.year].sort());
+    options($('f-people'),'Anyone',[...v.people].sort());options($('f-context'),'Any context',[...v.context].sort());
+    options($('f-type'),'All types',Object.keys(TYPES));search()}
+  else if(tab==='sort'&&!keep)guard(async()=>{await scan();await next()});
+}
+
+document.querySelectorAll('[data-add]').forEach(b=>{
+  const f=b.dataset.add, input=$('i-'+f), go=()=>{addValue(f,input.value);input.value=''};
+  b.onclick=go;input.onkeydown=e=>{if(e.key==='Enter')go()};
+});
+const tab=(t)=>{if(!busy)show(t)};
+$('tabSort').onclick=$('go').onclick=()=>tab('sort');$('tabFind').onclick=()=>tab('find');$('tabHome').onclick=()=>tab('home');
+$('q').oninput=()=>search();document.querySelectorAll('.filters select').forEach(e=>e.onchange=()=>{limit=100;search()});
+$('gather').onclick=()=>guard(async()=>{
+  let source;try{source=await showDirectoryPicker()}catch(e){if(e.name==='AbortError')return;throw e}
+  if($('moveMode').checked&&!confirm('Move removes each original after it is copied. Do you have a backup?'))return;
+  await gather(source,$('moveMode').checked);
+});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+if(!window.showDirectoryPicker){say('This browser cannot open folders. Use an up-to-date Chrome on Android.');$('pick').disabled=true}
+$('pick').onclick=async()=>{if(busy)return;try{await openRoot(await showDirectoryPicker({mode:'readwrite'}))}catch(e){if(e.name!=='AbortError')say(e.message)}};
+idb('readonly',s=>s.get('root')).then(h=>{if(h){$('resume').classList.remove('hidden');
+  $('resume').onclick=()=>openRoot(h).catch(e=>say(e.message))}}).catch(()=>{});
+</script>
+</body>
+</html>
