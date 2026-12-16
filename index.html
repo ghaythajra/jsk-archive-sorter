@@ -143,7 +143,7 @@ async function openRoot(h){
   else data={vocab:{sport:['Football','Handball','Basketball','General'],year:['Unknown'],people:[],context:[]},items:[]};
   try{await idb('readwrite',s=>s.put(h,'root'))}catch{}
   data.gathered=data.gathered||[];data.origin=data.origin||{};last=null;
-  unsaved=0;await syncTarget();
+  unsaved=0;$('tools').classList.add('hidden');await syncTarget();say('');
   $('target').textContent='Saving to: '+root.name;$('tools').classList.remove('hidden');say('');
 }
 
@@ -157,13 +157,13 @@ function progress(){
 }
 // read the sorted folders; record any file there that has no entry yet
 async function syncTarget(){
-  treated=new Set();treatedNames=new Map();
+  treated=new Set();treatedNames=new Map();say('Reading target folder…');
   const known=new Set(data.items.map(keyOf));let adopted=0;
   async function walk(dir,path){for await(const [name,h] of dir.entries()){
     if(name.startsWith('.')||name.endsWith('.crswap'))continue;
     if(h.kind==='directory'){if(path.length||name!=='_Inbox')await walk(h,[...path,name]);continue}
     if(!path.length&&(name===INDEX||name==='jsk-index.csv'))continue;
-    const key=[...path,name].join('/');treated.add(key);
+    const key=[...path,name].join('/');treated.add(key);if(treated.size%50===0)say(`Reading target folder… ${treated.size} files`);
     const n=plain(name);if(!treatedNames.has(n))treatedNames.set(n,[]);treatedNames.get(n).push(h);
     if(!known.has(key)){
       const sport=path[0]||'General', year=path[1]||'Unknown';
@@ -175,24 +175,26 @@ async function syncTarget(){
   if(adopted){unsaved+=adopted;await flush(true)}
 }
 // same name and size as a file in the target: already done, so leave it out
-async function alreadyTreated(dir,name){
-  const same=treatedNames.get(plain(name));if(!same)return false;
-  const size=(await (await dir.getFileHandle(name)).getFile()).size;
-  for(const h of same)if((await h.getFile()).size===size)return true;
+const sizes=new WeakMap();
+async function sizeOf(h){if(!sizes.has(h))sizes.set(h,(await h.getFile()).size);return sizes.get(h)}
+async function alreadyTreated(item){
+  const same=treatedNames.get(plain(item.name));if(!same)return false;
+  try{
+    const size=await sizeOf(item.h||await (await dirFor(item.path)).getFileHandle(item.name));
+    for(const h of same)try{if(await sizeOf(h)===size)return true}catch{}
+  }catch(e){console.warn(e)}
   return false;
 }
 async function scan(){
-  await syncTarget();
+  say('Reading folders…');
   queue=[];let found=0;
   const inbox=archive||await root.getDirectoryHandle('_Inbox',{create:true});
   async function walk(dir,path){for await(const [name,h] of dir.entries()){
     if(name.startsWith('.'))continue;
-    if(h.kind==='directory'){if(!await h.isSameEntry(root))await walk(h,[...path,name])}else{queue.push({path,name});if(++found%200===0)say(`Reading folders… ${found} files`)}}}
+    if(h.kind==='directory'){if(!await h.isSameEntry(root))await walk(h,[...path,name])}else{queue.push({path,name,h});if(++found%50===0)say(`Reading folders… ${found} files`)}}}
   await walk(inbox,[archive?'@':'_Inbox']);
   queue=queue.filter(i=>!moving.has(keyOf(i)));
-  const keep=[];
-  for(const i of queue)if(!await alreadyTreated(await dirFor(i.path),i.name))keep.push(i);
-  queue=keep;scanned=archive||'inbox';if(found>=200)say('');
+  scanned=archive||'inbox';say('');
   for(let i=queue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[queue[i],queue[j]]=[queue[j],queue[i]]}
 }
 
@@ -415,6 +417,9 @@ async function loadCurrent(item){
   scrollTo(0,0);
 }
 async function next(){
+  let skipped=0;
+  while(queue.length&&await alreadyTreated(queue[0])){queue.shift();if(++skipped%10===0){say(`Skipping files already sorted… ${skipped}`);progress()}}
+  if(skipped>=10)say('');
   if(queue.length)return loadCurrent(queue[0]);
   current=null;$('preview').textContent='Nothing left to sort here.';
   progress();$('suggest').classList.add('hidden');$('form').classList.add('hidden');$('save').disabled=$('skip').disabled=true;
