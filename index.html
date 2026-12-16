@@ -8,73 +8,91 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <style>
-*{box-sizing:border-box}
-body{margin:0;font-family:system-ui,sans-serif;background:#f4f5f3;color:#17201a;padding-bottom:90px}
-header{background:#0f5c2e;color:#fff;padding:10px 14px;display:flex;gap:8px;align-items:center;position:sticky;top:0;z-index:2}
-header b{flex:1}
-header button{background:none;color:#fff}
-header button.on{background:#fff;color:#0f5c2e}
-button,input,select{font:inherit}
-button{border:1px solid #c4cbc5;background:#fff;color:#17201a;border-radius:20px;padding:9px 14px;min-height:42px}
-button.on{background:#0f5c2e;border-color:#0f5c2e;color:#fff}
+:root{--g:#0f6b37;--gd:#08401f;--bg:#f2f4f1;--card:#fff;--ink:#141c17;--mute:#68746c;--line:#e0e5e0;--soft:#eaf0eb;--hint:#fff6d6}
+@media (prefers-color-scheme:dark){:root{--g:#2fa563;--gd:#0b3a20;--bg:#0e1310;--card:#18201b;--ink:#eaf1ec;--mute:#93a198;--line:#2a352e;--soft:#222c26;--hint:#3a3316}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:96px}
+header{background:linear-gradient(135deg,var(--gd),var(--g));color:#fff;padding:12px 14px 10px;position:sticky;top:0;z-index:3;box-shadow:0 2px 12px #0003;border-radius:0 0 20px 20px}
+header b{display:block;font-size:18px;letter-spacing:.3px;margin-bottom:8px}
+nav{display:flex;background:#0003;border-radius:14px;padding:3px}
+header button{flex:1;background:none;color:#fff;border:0;border-radius:11px;min-height:38px;padding:6px}
+header button.on{background:#fff;color:#0f6b37;font-weight:600}
+button,input,select{font:inherit;color:var(--ink)}
+button{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:10px 15px;min-height:44px;transition:transform .08s,background .15s}
+button:active{transform:scale(.96)}
+button:disabled{opacity:.4}
+button.on{background:var(--g);border-color:var(--g);color:#fff}
 main{padding:12px;max-width:640px;margin:auto}
-h3{margin:16px 0 6px;font-size:14px}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.add{display:flex;gap:6px;margin-top:8px}
-.add input,.filters input,.filters select{flex:1;min-width:0;border:1px solid #c4cbc5;border-radius:10px;padding:9px;background:#fff}
-#preview{background:#111;color:#fff;border-radius:12px;min-height:200px;max-height:55vh;overflow:auto;text-align:center}
+h3{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--mute)}
+.card{background:var(--card);border-radius:20px;padding:14px;margin-top:12px;box-shadow:0 1px 4px #0001}
+.card p{margin:0 0 10px;color:var(--mute);font-size:14px}
+.card button{width:100%}
+.chips{display:flex;flex-wrap:wrap;gap:7px;max-height:168px;overflow:auto}
+.card .chips button,.card .add button{width:auto}
+.chips button{background:var(--soft);border-color:transparent;border-radius:22px}
+.chips button.on{background:var(--g);color:#fff}
+.add{display:flex;gap:6px;margin-top:10px}
+input:not([type=checkbox]),select{border:1px solid var(--line);border-radius:14px;padding:10px 12px;background:var(--card);min-width:0}
+.add input{flex:1}
+#preview{background:#0b0f0d;color:#fff;border-radius:20px;min-height:200px;max-height:52vh;overflow:auto;text-align:center}
+#preview img,#preview video{max-width:100%;max-height:46vh;display:block;margin:auto}
+#preview canvas{width:100%;display:block;margin:0 auto 6px}
 #preview .docx-wrapper{padding:8px;background:#444}
 #preview section.docx{width:100%!important;min-height:0!important;padding:16px!important;margin:0 0 8px!important;color:#000;text-align:left}
 #preview section.docx table{max-width:100%}
-#preview canvas{max-height:none!important;width:100%;display:block;margin:0 auto 6px}
-#preview a{display:block}
-label{display:block;margin:8px 0}
-#preview img,#preview video,#preview canvas{max-width:100%;max-height:46vh}
-#preview a{color:#9fe0b5;padding:14px}
-#name{font-size:13px;margin:6px 0;word-break:break-all;color:#56605a}
-footer{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #ddd;padding:10px;display:flex;gap:8px}
+#preview a{display:block;color:#9fe0b5;padding:12px;font-size:14px}
+#name{font-size:12px;margin:8px 4px 0;word-break:break-all;color:var(--mute)}
+#suggest{background:var(--hint);border-radius:16px;padding:10px 12px;margin-top:10px;display:flex;gap:10px;align-items:center;font-size:14px}
+#suggest span{flex:1}
+footer{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;z-index:3}
 footer button{flex:1}
 #save{flex:2;font-weight:700}
-.row{background:#fff;border:1px solid #ddd;border-radius:12px;padding:10px;margin-top:8px;width:100%;text-align:left}
-.row small{display:block;color:#56605a}
-.filters{display:flex;flex-wrap:wrap;gap:6px}
+.filters{display:flex;flex-wrap:wrap;gap:8px}
+.filters input{flex:1 0 100%}
+.filters select{flex:1 0 45%}
+#count{margin:12px 4px 4px;color:var(--mute);font-size:13px}
+#results .row{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:8px;border:0;padding:8px;box-shadow:0 1px 4px #0001}
+.thumb{width:62px;height:62px;flex:none;border-radius:12px;background:var(--soft) center/cover;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--mute);text-transform:uppercase}
+.row small{display:block;color:var(--mute);word-break:break-all}
+label{display:flex;gap:8px;margin:0 0 10px;font-size:14px}
+summary{cursor:pointer;color:var(--mute);min-height:32px}
+details p{margin-top:8px!important}
 .hidden{display:none!important}
-#msg{padding:8px 14px;background:#fff3c4;font-size:14px}
+#msg{margin:10px 12px 0;padding:10px 14px;background:var(--hint);border-radius:14px;font-size:14px}
 </style>
 </head>
 <body>
-<header><b>JSK Sorter</b><button id="tabSort">Sort</button><button id="tabFind">View results</button><button id="tabHome" aria-label="Folders">Folders</button></header>
+<header><b>JSK Sorter</b><nav><button id="tabHome">Folders</button><button id="tabSort">Sort</button><button id="tabFind">View results</button></nav></header>
 <div id="msg" class="hidden" role="status"></div>
 <main>
   <section id="start">
-    <h3>1. Target folder (sorted files are saved here)</h3>
-    <button id="pick" class="on">Choose target folder</button>
-    <button id="resume" class="hidden">Reopen last folder</button>
-    <div id="target"></div>
+    <div class="card"><h3>Target folder</h3><p id="target">Sorted files are saved here.</p>
+      <button id="pick" class="on">Choose target folder</button>
+      <button id="resume" class="hidden" style="margin-top:8px">Reopen last folder</button></div>
     <div id="tools" class="hidden">
-      <h3>2. Gather files from your archive</h3>
-      <p>Takes every file from every subfolder and puts it in <b>_Inbox</b> inside the target folder.</p>
-      <label><input type="checkbox" id="moveMode"> Move instead of copy (removes the originals)</label>
-      <button id="gather">Choose archive folder and gather</button>
-      <h3>Faster: skip gathering</h3>
-      <p>Sort straight from your archive's subfolders. Each file is moved to the target only when you save it.</p>
-      <button id="direct" class="on">Sort directly from archive</button>
-      <h3>3. Sort gathered files</h3>
-      <button id="go" class="on">Start sorting</button>
+      <div class="card"><h3>Sort from your archive</h3><p>Goes through every subfolder. Each file is moved to the target only when you save it.</p>
+        <button id="again" class="on hidden" style="margin-bottom:8px"></button>
+        <button id="direct">Choose archive folder</button></div>
+      <div class="card"><details><summary>Gathering into _Inbox (slower)</summary>
+        <p>Puts every file from every subfolder into one _Inbox folder first.</p>
+        <label><input type="checkbox" id="moveMode"> Move instead of copy (removes the originals)</label>
+        <button id="gather">Choose folder and gather</button>
+        <button id="go" style="margin-top:8px">Sort files in _Inbox</button></details></div>
     </div>
   </section>
   <section id="sort" class="hidden">
     <div id="preview"></div>
     <div id="name"></div>
+    <div id="suggest" class="hidden"><span></span><button id="clear">Clear</button></div>
     <div id="form">
-      <h3>Sport</h3><div class="chips" id="c-sport"></div>
-      <div class="add"><input id="i-sport" placeholder="New sport"><button data-add="sport">Add</button></div>
-      <h3>Year or season</h3><div class="chips" id="c-year"></div>
-      <div class="add"><input id="i-year" placeholder="e.g. 1977 or 1976-1977"><button data-add="year">Add</button></div>
-      <h3>Who is in it (optional)</h3><div class="chips" id="c-people"></div>
-      <div class="add"><input id="i-people" placeholder="New name"><button data-add="people">Add</button></div>
-      <h3>Context (optional)</h3><div class="chips" id="c-context"></div>
-      <div class="add"><input id="i-context" placeholder="e.g. Cup final, team photo"><button data-add="context">Add</button></div>
+      <div class="card"><h3>Sport</h3><div class="chips" id="c-sport"></div>
+      <div class="add"><input id="i-sport" placeholder="New sport"><button data-add="sport">Add</button></div></div>
+      <div class="card"><h3>Year or season</h3><div class="chips" id="c-year"></div>
+      <div class="add"><input id="i-year" placeholder="e.g. 1977 or 1976-1977"><button data-add="year">Add</button></div></div>
+      <div class="card"><h3>Who is in it (optional)</h3><div class="chips" id="c-people"></div>
+      <div class="add"><input id="i-people" placeholder="New name"><button data-add="people">Add</button></div></div>
+      <div class="card"><h3>Context (optional)</h3><div class="chips" id="c-context"></div>
+      <div class="add"><input id="i-context" placeholder="e.g. Cup final, team photo"><button data-add="context">Add</button></div></div>
     </div>
   </section>
   <section id="find" class="hidden">
@@ -82,7 +100,7 @@ footer button{flex:1}
       <input id="q" placeholder="Search names, context, file">
       <select id="f-sport"></select><select id="f-year"></select><select id="f-people"></select><select id="f-context"></select><select id="f-type"></select>
     </div>
-    <div id="results"></div>
+    <div id="count"></div><div id="results"></div>
   </section>
 </main>
 <footer id="bar" class="hidden"><button id="undo">Undo</button><button id="skip">Skip</button><button id="save" class="on">Save and next</button></footer>
@@ -112,7 +130,7 @@ async function openRoot(h){
   else data={vocab:{sport:['Football','Handball','Basketball','General'],year:['Unknown'],people:[],context:[]},items:[]};
   try{await idb('readwrite',s=>s.put(h,'root'))}catch{}
   data.gathered=data.gathered||[];data.origin=data.origin||{};last=null;
-  $('target').textContent='Target: '+root.name;$('tools').classList.remove('hidden');say('');
+  $('target').textContent='Saving to: '+root.name;$('tools').classList.remove('hidden');say('');
 }
 
 const originOf=i=>i.path[0]==='@'?[archive.name,...i.path.slice(1),i.name].join('/'):data.origin[[...i.path,i.name].join('/')];
@@ -209,6 +227,78 @@ function chips(){
   }
 }
 
+// small fingerprint of a picture, to spot the same or a near-identical one
+async function fingerprint(file){
+  if(!file.type.startsWith('image/'))return;
+  try{
+    const bmp=await createImageBitmap(file,{resizeWidth:9,resizeHeight:8,resizeQuality:'medium'});
+    const x=new OffscreenCanvas(9,8).getContext('2d');x.drawImage(bmp,0,0);bmp.close();
+    const d=x.getImageData(0,0,9,8).data, g=i=>d[i*4]*3+d[i*4+1]*6+d[i*4+2];
+    let h='';for(let r=0;r<8;r++)for(let c=0;c<8;c++)h+=g(r*9+c)>g(r*9+c+1)+20?'1':'0';
+    const ones=h.split('1').length-1;
+    return ones<10||ones>54?undefined:h; // too plain to compare safely
+  }catch{}
+}
+const distance=(a,b)=>{let n=0;for(let i=0;i<a.length;i++)if(a[i]!==b[i])n++;return n};
+const ALIASES={football:['football','foot','soccer','كرة القدم'],handball:['handball','hand','hand ball','كرة اليد'],
+  basketball:['basketball','basket','basket ball','كرة السلة'],volleyball:['volleyball','volley','كرة الطايرة','الكرة الطايرة','كرة الطائرة']};
+const words=t=>' '+norm(t).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+const folderOf=o=>o?o.slice(0,o.lastIndexOf('/')):'';
+
+function yearIn(text){
+  const m=[...text.matchAll(/(?<!\d)(19[2-9]\d|20[0-4]\d)(?:\s?[-_]\s?(\d{4}|\d{2}))?(?!\d)/g)].pop();
+  if(!m)return;
+  if(!m[2])return m[1];
+  const a=+m[1], b=m[2].length===4?+m[2]:+m[2]===(a+1)%100?a+1:0;
+  return b===a+1?`${a}-${b}`:m[1];
+}
+
+function suggest(item,hash){
+  const out={people:[],context:[],why:[]};
+  if(hash){
+    let best,score=7;
+    for(const i of data.items)if(i.hash){const n=distance(hash,i.hash);if(n<score){score=n;best=i}}
+    if(best)return {sport:best.sport,year:best.year,people:best.people,context:best.context,why:['looks like '+best.name]};
+  }
+  const origin=originOf(item)||item.name, parts=origin.split('/'), file=parts.pop().replace(/\.[^.]+$/,'');
+  // dates in camera and chat app file names are when it was saved, not when it happened
+  const camera=/^(img|vid|pxl|dsc|screenshot|fb_img|signal|whatsapp|received|snapchat|doc-)|\d{8}/i.test(file);
+  const texts=[...parts,...(camera?[]:[file])], all=words(texts.join(' / '));
+  const has=v=>norm(v).length>2&&all.includes(words(v));
+  for(const t of [...texts].reverse()){const y=yearIn(t);if(y){out.year=y;break}}
+  const sports=data.vocab.sport.filter(v=>norm(v)!=='general'&&(ALIASES[norm(v)]||[v]).some(has));
+  if(sports.length===1)out.sport=sports[0];
+  out.people=data.vocab.people.filter(has);out.context=data.vocab.context.filter(has);
+  if(out.sport||out.year||out.people.length||out.context.length)out.why.push('folder or file name');
+  const folder=folderOf(originOf(item)), same=folder?data.items.filter(i=>folderOf(i.origin)===folder):[];
+  if(same.length>=2){
+    let used=false;
+    for(const f of ['sport','year']){
+      if(out[f])continue;
+      const count={};same.forEach(i=>count[i[f]]=(count[i[f]]||0)+1);
+      const [v,n]=Object.entries(count).sort((a,b)=>b[1]-a[1])[0];
+      if(n/same.length>=.8){out[f]=v;used=true}
+    }
+    if(same.length>=3)for(const f of MULTI){
+      const common=same[0][f].filter(v=>same.every(i=>i[f].includes(v))&&!out[f].includes(v));
+      if(common.length){out[f]=[...out[f],...common];used=true}
+    }
+    if(used)out.why.push(`${same.length} files from the same folder`);
+  }
+  return out;
+}
+
+function applySuggestion(g){
+  const found=[g.sport,g.year,...g.people,...g.context].filter(Boolean);
+  $('suggest').classList.toggle('hidden',!found.length);
+  if(!found.length)return;
+  if(g.year&&!data.vocab.year.includes(g.year))data.vocab.year.push(g.year);
+  sel.sport=g.sport||'';sel.year=g.year||'';sel.people=new Set(g.people);sel.context=new Set(g.context);
+  $('suggest').firstChild.textContent=`✨ Suggested: ${found.join(' · ')} (from ${g.why.join(' and ')}). Check before saving.`;
+  chips();
+}
+$('clear').onclick=()=>{sel.sport=sel.year='';sel.people.clear();sel.context.clear();$('suggest').classList.add('hidden');chips()};
+
 async function preview(box,item){
   if(url)URL.revokeObjectURL(url);
   box.textContent='';
@@ -240,6 +330,7 @@ async function preview(box,item){
   }
   else add('p',{textContent:'No preview for this file type.'});
   add('a',{href:url,download:item.name,textContent:'Open a copy of this file'});
+  return file;
 }
 
 async function loadCurrent(item){
@@ -252,13 +343,17 @@ async function loadCurrent(item){
   $('form').classList.toggle('hidden',!has);$('save').disabled=$('skip').disabled=!has;
   $('save').textContent=e?'Save changes':'Save and next';
   const origin=e?e.origin:originOf(item);
-  $('name').textContent=(e?`${e.path.join('/')}/${e.name}`:`${item.name} (${queue.length} left)`)+(origin?` · was in ${origin}`:'');
-  await preview($('preview'),item);
+  $('name').textContent=(e?`${e.path.join('/')}/${e.name}`:`${item.name} · ${queue.length} left · ${data.items.length} sorted`)+(origin?` · was in ${origin}`:'');
+  $('suggest').classList.add('hidden');
+  const file=await preview($('preview'),item);
+  item.hash=await fingerprint(file);
+  if(!e)applySuggestion(suggest(item,item.hash));
+  scrollTo(0,0);
 }
 async function next(){
   if(queue.length)return loadCurrent(queue[0]);
   current=null;$('preview').textContent='Nothing left to sort here.';
-  $('name').textContent='';$('form').classList.add('hidden');$('save').disabled=$('skip').disabled=true;
+  $('name').textContent='';$('suggest').classList.add('hidden');$('form').classList.add('hidden');$('save').disabled=$('skip').disabled=true;
 }
 
 async function guard(fn){
@@ -273,7 +368,7 @@ $('save').onclick=()=>guard(async()=>{
   const old=current.entry||null, from={path:current.path,name:current.name};
   const origin=old?old.origin:originOf(from);
   const to=await move(from,[sel.sport,sel.year]);
-  const entry={...to,sport:sel.sport,year:sel.year,people:[...sel.people],context:[...sel.context],origin};
+  const entry={...to,sport:sel.sport,year:sel.year,people:[...sel.people],context:[...sel.context],origin,hash:current.hash||old?.hash};
   data.items=data.items.filter(i=>i!==old);data.items.push(entry);
   await persist();
   last={entry,from,old};
@@ -308,15 +403,28 @@ function search(){
   const words=norm($('q').value).split(' ').filter(Boolean), [s,y,p,c,t]=['sport','year','people','context','type'].map(f=>$('f-'+f).value);
   const hits=data.items.filter(i=>(!s||i.sport===s)&&(!y||i.year===y)&&(!p||i.people.includes(p))&&(!c||i.context.includes(c))&&(!t||TYPES[t].test(i.name))&&
     words.every(w=>norm([i.name,i.sport,i.year,i.origin||'',...i.people,...i.context].join(' ')).includes(w)));
-  const box=$('results');box.textContent=`${hits.length} item(s)`;
+  const box=$('results');box.textContent='';$('count').textContent=`${hits.length} item(s)`;
+  thumbs.disconnect();
   for(const i of hits.slice(0,limit)){
-    const b=document.createElement('button');b.className='row';b.textContent=[i.sport,i.year,...i.people,...i.context].join(' · ');
-    const small=document.createElement('small');small.textContent=i.name;b.append(small);
-    b.onclick=()=>guard(async()=>{show('sort',true);say('');await loadCurrent({path:i.path,name:i.name,entry:i});scrollTo(0,0)});
+    const b=document.createElement('button');b.className='row';
+    const t=document.createElement('div');t.className='thumb';t.textContent=i.name.split('.').pop().slice(0,4);
+    if(TYPES.Images.test(i.name)){t.item=i;thumbs.observe(t)}
+    const text=document.createElement('div');text.textContent=[i.sport,i.year,...i.people,...i.context].join(' · ');
+    const small=document.createElement('small');small.textContent=i.name;text.append(small);b.append(t,text);
+    b.onclick=()=>guard(async()=>{show('sort',true);say('');await loadCurrent({path:i.path,name:i.name,entry:i})});
     box.append(b);
   }
-  if(hits.length>limit){const m=document.createElement('button');m.className='row';m.textContent='Show more';m.onclick=()=>{limit+=100;search()};box.append(m)}
+  if(hits.length>limit){const m=document.createElement('button');m.textContent='Show more';m.style.cssText='width:100%;margin-top:8px';m.onclick=()=>{limit+=100;search()};box.append(m)}
 }
+const thumbs=new IntersectionObserver(list=>list.forEach(async({isIntersecting,target})=>{
+  if(!isIntersecting)return;thumbs.unobserve(target);
+  try{
+    const i=target.item, file=await (await (await dirFor(i.path)).getFileHandle(i.name)).getFile();
+    const bmp=await createImageBitmap(file,{resizeWidth:160}), c=new OffscreenCanvas(bmp.width,bmp.height);
+    c.getContext('2d').drawImage(bmp,0,0);bmp.close();
+    target.style.backgroundImage=`url(${URL.createObjectURL(await c.convertToBlob({type:'image/jpeg',quality:.7}))})`;target.textContent='';
+  }catch{}
+}));
 
 function show(tab,keep){
   if(!data)return;
@@ -337,14 +445,25 @@ document.querySelectorAll('[data-add]').forEach(b=>{
 });
 const tab=(t)=>{if(!busy)show(t)};
 $('tabSort').onclick=()=>tab('sort');$('go').onclick=()=>{if(busy)return;archive=null;last=null;show('sort')};
+async function startDirect(h){
+  if(await root.resolve(h)!==null)return say('The archive must be a different folder, not the target folder or one inside it.');
+  if(await h.requestPermission({mode:'readwrite'})!=='granted')return say('Permission is needed to move files.');
+  if(!confirm('Each file you save will be moved out of the archive. Do you have a backup?'))return;
+  archive=h;last=null;try{await idb('readwrite',st=>st.put(h,'archive'))}catch{}
+  offerArchive();say('Reading folders…');show('sort',true);
+  guard(async()=>{await scan();say('');await next()});
+}
+function offerArchive(){
+  idb('readonly',st=>st.get('archive')).then(h=>{if(!h)return;
+    $('again').textContent='Continue with '+h.name;$('again').classList.remove('hidden');
+    $('again').onclick=()=>{if(!busy)startDirect(h).catch(e=>say(e.message))}}).catch(()=>{});
+}
+offerArchive();
 $('direct').onclick=async()=>{
   if(busy)return;
-  let h;try{h=await showDirectoryPicker({mode:'readwrite'})}catch(e){if(e.name!=='AbortError')say(e.message);return}
-  if(await root.resolve(h)!==null)return say('The archive must be a different folder, not the target folder or one inside it.');
-  if(!confirm('Each file you save will be moved out of the archive. Do you have a backup?'))return;
-  archive=h;last=null;say('Reading folders…');show('sort',true);
-  guard(async()=>{await scan();say('');await next()});
-};$('tabFind').onclick=()=>tab('find');$('tabHome').onclick=()=>tab('home');
+  try{await startDirect(await showDirectoryPicker({mode:'readwrite'}))}catch(e){if(e.name!=='AbortError')say(e.message)}
+};
+$('tabFind').onclick=()=>tab('find');$('tabHome').onclick=()=>tab('home');
 $('q').oninput=()=>search();document.querySelectorAll('.filters select').forEach(e=>e.onchange=()=>{limit=100;search()});
 $('gather').onclick=()=>guard(async()=>{
   let source;try{source=await showDirectoryPicker()}catch(e){if(e.name==='AbortError')return;throw e}
