@@ -11,7 +11,7 @@
 :root{--g:#0f6b37;--gd:#08401f;--bg:#f2f4f1;--card:#fff;--ink:#141c17;--mute:#68746c;--line:#e0e5e0;--soft:#eaf0eb;--hint:#fff6d6}
 @media (prefers-color-scheme:dark){:root{--g:#2fa563;--gd:#0b3a20;--bg:#0e1310;--card:#18201b;--ink:#eaf1ec;--mute:#93a198;--line:#2a352e;--soft:#222c26;--hint:#3a3316}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;font-family:system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:96px}
+body{margin:0;font-family:system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:132px}
 header{background:linear-gradient(135deg,var(--gd),var(--g));color:#fff;padding:12px 14px 10px;position:sticky;top:0;z-index:3;box-shadow:0 2px 12px #0003;border-radius:0 0 20px 20px}
 header b{display:block;font-size:18px;letter-spacing:.3px;margin-bottom:8px}
 nav{display:flex;background:#0003;border-radius:14px;padding:3px}
@@ -65,6 +65,10 @@ details p{margin-top:8px!important}
 #charts button.on{background:var(--soft);color:var(--ink);font-weight:700}
 #charts i{display:block;height:12px;background:var(--g);border-radius:0 4px 4px 0;min-width:2px}
 #charts b{text-align:right;font-weight:500}
+footer{flex-wrap:wrap}
+#prog{flex:1 0 100%;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--mute)}
+#prog div{flex:1;height:10px;background:var(--soft);border-radius:6px;overflow:hidden}
+#prog i{display:block;height:100%;width:0;background:var(--g);transition:width .3s}
 </style>
 </head>
 <body>
@@ -88,8 +92,7 @@ details p{margin-top:8px!important}
   </section>
   <section id="sort" class="hidden">
     <div id="preview"></div>
-    <div id="name"></div>
-    <div id="suggest" class="hidden"><span></span><button id="clear">Clear</button></div>
+        <div id="suggest" class="hidden"><span></span><button id="clear">Clear</button></div>
     <div id="form">
       <div class="card"><h3>Sport</h3><div class="chips" id="c-sport"></div>
       <div class="add"><input id="i-sport" placeholder="New sport"><button data-add="sport">Add</button></div></div>
@@ -109,7 +112,7 @@ details p{margin-top:8px!important}
     <div id="count"></div><details class="card" open><summary>Graphs (tap a bar to filter)</summary><div id="charts"></div></details><div id="results"></div>
   </section>
 </main>
-<footer id="bar" class="hidden"><button id="undo">Undo</button><button id="skip">Skip</button><button id="save" class="on">Save and next</button></footer>
+<footer id="bar" class="hidden"><div id="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div><i></i></div><span></span></div><button id="undo">Undo</button><button id="skip">Skip</button><button id="save" class="on">Save and next</button></footer>
 <script src="pdf.min.js"></script>
 <script src="jszip.min.js"></script>
 <script src="docx-preview.min.js"></script>
@@ -140,18 +143,56 @@ async function openRoot(h){
   else data={vocab:{sport:['Football','Handball','Basketball','General'],year:['Unknown'],people:[],context:[]},items:[]};
   try{await idb('readwrite',s=>s.put(h,'root'))}catch{}
   data.gathered=data.gathered||[];data.origin=data.origin||{};last=null;
+  unsaved=0;await syncTarget();
   $('target').textContent='Saving to: '+root.name;$('tools').classList.remove('hidden');say('');
 }
 
 const originOf=i=>i.path[0]==='@'?[archive.name,...i.path.slice(1),i.name].join('/'):data.origin[[...i.path,i.name].join('/')];
+let treated=new Set(), treatedNames=new Map();
+const plain=n=>n.replace(/ \(\d+\)(?=\.[^.]*$|$)/,'');
+function progress(){
+  const done=treated.size+pending, total=done+queue.length, pc=total?Math.floor(done/total*100):0;
+  $('prog').querySelector('i').style.width=pc+'%';$('prog').setAttribute('aria-valuenow',pc);
+  $('prog').querySelector('span').textContent=`${pc}% · ${done} of ${total}`;
+}
+// read the sorted folders; record any file there that has no entry yet
+async function syncTarget(){
+  treated=new Set();treatedNames=new Map();
+  const known=new Set(data.items.map(keyOf));let adopted=0;
+  async function walk(dir,path){for await(const [name,h] of dir.entries()){
+    if(name.startsWith('.')||name.endsWith('.crswap'))continue;
+    if(h.kind==='directory'){if(path.length||name!=='_Inbox')await walk(h,[...path,name]);continue}
+    if(!path.length&&(name===INDEX||name==='jsk-index.csv'))continue;
+    const key=[...path,name].join('/');treated.add(key);
+    const n=plain(name);if(!treatedNames.has(n))treatedNames.set(n,[]);treatedNames.get(n).push(h);
+    if(!known.has(key)){
+      const sport=path[0]||'General', year=path[1]||'Unknown';
+      for(const [f,v] of [['sport',sport],['year',year]])if(!data.vocab[f].includes(v))data.vocab[f].push(v);
+      data.items.push({path,name,sport,year,people:[],context:[]});adopted++;
+    }
+  }}
+  await walk(root,[]);
+  if(adopted){unsaved+=adopted;await flush(true)}
+}
+// same name and size as a file in the target: already done, so leave it out
+async function alreadyTreated(dir,name){
+  const same=treatedNames.get(plain(name));if(!same)return false;
+  const size=(await (await dir.getFileHandle(name)).getFile()).size;
+  for(const h of same)if((await h.getFile()).size===size)return true;
+  return false;
+}
 async function scan(){
+  await syncTarget();
   queue=[];let found=0;
   const inbox=archive||await root.getDirectoryHandle('_Inbox',{create:true});
   async function walk(dir,path){for await(const [name,h] of dir.entries()){
     if(name.startsWith('.'))continue;
     if(h.kind==='directory'){if(!await h.isSameEntry(root))await walk(h,[...path,name])}else{queue.push({path,name});if(++found%200===0)say(`Reading folders… ${found} files`)}}}
   await walk(inbox,[archive?'@':'_Inbox']);
-  queue=queue.filter(i=>!moving.has(keyOf(i)));scanned=archive||'inbox';if(found>=200)say('');
+  queue=queue.filter(i=>!moving.has(keyOf(i)));
+  const keep=[];
+  for(const i of queue)if(!await alreadyTreated(await dirFor(i.path),i.name))keep.push(i);
+  queue=keep;scanned=archive||'inbox';if(found>=200)say('');
   for(let i=queue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[queue[i],queue[j]]=[queue[j],queue[i]]}
 }
 
@@ -366,8 +407,7 @@ async function loadCurrent(item){
   const has=!!current;
   $('form').classList.toggle('hidden',!has);$('save').disabled=$('skip').disabled=!has;
   $('save').textContent=e?'Save changes':'Save and next';
-  const origin=e?e.origin:originOf(item);
-  $('name').textContent=(e?`${e.path.join('/')}/${e.name}`:`${item.name} · ${queue.length} left · ${data.items.length} sorted`)+(origin?` · was in ${origin}`:'');
+  progress();
   $('suggest').classList.add('hidden');
   const file=await preview($('preview'),item);
   item.hash=await fingerprint(file);
@@ -377,7 +417,7 @@ async function loadCurrent(item){
 async function next(){
   if(queue.length)return loadCurrent(queue[0]);
   current=null;$('preview').textContent='Nothing left to sort here.';
-  $('name').textContent='';$('suggest').classList.add('hidden');$('form').classList.add('hidden');$('save').disabled=$('skip').disabled=true;
+  progress();$('suggest').classList.add('hidden');$('form').classList.add('hidden');$('save').disabled=$('skip').disabled=true;
 }
 
 async function guard(fn){
@@ -395,6 +435,7 @@ $('save').onclick=()=>guard(async()=>{
     const to=await move(from,[tags.sport,tags.year]);
     const entry={...to,...tags,origin,hash};
     data.items=data.items.filter(i=>i!==old);data.items.push(entry);
+    treated.delete(keyOf(from));treated.add(keyOf(entry));
     last={entry,from,old};unsaved++;
   };
   if(old){say('Saving…');await jobs;await work();await flush(true);say('Saved.');show('find');return}
@@ -403,7 +444,7 @@ $('save').onclick=()=>guard(async()=>{
   jobs=jobs.then(async()=>{
     try{await work();await flush(pending===1)}
     catch(e){console.error(e);queue.push(item);say(`Could not save ${from.name}: ${e.message}. It is back in the list.`)}
-    finally{pending--;moving.delete(keyOf(from));badge()}
+    finally{pending--;moving.delete(keyOf(from));badge();progress()}
   });
   await next();
 });
@@ -419,6 +460,7 @@ $('undo').onclick=()=>guard(async()=>{
   const last_was_edit=!!last.old;
   const back=await move(last.entry,last.from.path);
   data.items=data.items.filter(i=>i!==last.entry);
+  treated.delete(keyOf(last.entry));if(last_was_edit)treated.add(keyOf(back));
   if(last.old)data.items.push({...last.old,...back});
   else if(last.entry.origin&&last.from.path[0]!=='@')data.origin[[...back.path,back.name].join('/')]=last.entry.origin;
   await persist();last=null;
