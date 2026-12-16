@@ -56,7 +56,10 @@ footer button{flex:1}
       <p>Takes every file from every subfolder and puts it in <b>_Inbox</b> inside the target folder.</p>
       <label><input type="checkbox" id="moveMode"> Move instead of copy (removes the originals)</label>
       <button id="gather">Choose archive folder and gather</button>
-      <h3>3. Sort</h3>
+      <h3>Faster: skip gathering</h3>
+      <p>Sort straight from your archive's subfolders. Each file is moved to the target only when you save it.</p>
+      <button id="direct" class="on">Sort directly from archive</button>
+      <h3>3. Sort gathered files</h3>
       <button id="go" class="on">Start sorting</button>
     </div>
   </section>
@@ -89,7 +92,7 @@ footer button{flex:1}
 <script>
 const $=id=>document.getElementById(id);
 const INDEX='jsk-index.json', FIELDS=['sport','year','people','context'], MULTI=['people','context'];
-let root, data, queue=[], current=null, url=null, last=null, busy=false;
+let archive=null, root, data, queue=[], current=null, url=null, last=null, busy=false;
 const sel={sport:'',year:'',people:new Set(),context:new Set()};
 const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
 const clean=s=>s.replace(/[\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').replace(/^\.+|\.+$/g,'').trim();
@@ -102,7 +105,7 @@ function idb(mode,fn){return new Promise((ok,no)=>{const r=indexedDB.open('jsk',
 
 async function openRoot(h){
   if(h.requestPermission && await h.requestPermission({mode:'readwrite'})!=='granted') return say('Permission is needed to move files.');
-  root=h;
+  root=h;archive=null;
   let text=null;
   try{text=await (await (await root.getFileHandle(INDEX)).getFile()).text()}catch(e){if(e.name!=='NotFoundError')throw e}
   if(text){try{data=JSON.parse(text)}catch{return say('jsk-index.json is damaged. Restore a copy before continuing; nothing was changed.')}}
@@ -112,17 +115,18 @@ async function openRoot(h){
   $('target').textContent='Target: '+root.name;$('tools').classList.remove('hidden');say('');
 }
 
+const originOf=i=>i.path[0]==='@'?[archive.name,...i.path.slice(1),i.name].join('/'):data.origin[[...i.path,i.name].join('/')];
 async function scan(){
   queue=[];
-  const inbox=await root.getDirectoryHandle('_Inbox',{create:true});
+  const inbox=archive||await root.getDirectoryHandle('_Inbox',{create:true});
   async function walk(dir,path){for await(const [name,h] of dir.entries()){
     if(name.startsWith('.'))continue;
-    if(h.kind==='directory')await walk(h,[...path,name]);else queue.push({path,name})}}
-  await walk(inbox,['_Inbox']);
-  queue.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+    if(h.kind==='directory'){if(!await h.isSameEntry(root))await walk(h,[...path,name])}else queue.push({path,name})}}
+  await walk(inbox,[archive?'@':'_Inbox']);
+  queue.sort((a,b)=>[...a.path,a.name].join('/').localeCompare([...b.path,b.name].join('/'),undefined,{numeric:true}));
 }
 
-async function dirFor(path,create){let d=root;for(const p of path)d=await d.getDirectoryHandle(p,{create});return d}
+async function dirFor(path,create){let d=root;if(path[0]==='@'){d=archive;path=path.slice(1)}for(const p of path)d=await d.getDirectoryHandle(p,{create});return d}
 async function exists(dir,name){try{await dir.getFileHandle(name);return true}catch(e){if(e.name==='NotFoundError')return false;throw e}}
 async function freeName(dir,name){
   const i=name.lastIndexOf('.'), stem=i>0?name.slice(0,i):name, ext=i>0?name.slice(i):'';
@@ -247,13 +251,13 @@ async function loadCurrent(item){
   const has=!!current;
   $('form').classList.toggle('hidden',!has);$('save').disabled=$('skip').disabled=!has;
   $('save').textContent=e?'Save changes':'Save and next';
-  const origin=e?e.origin:data.origin[[...item.path,item.name].join('/')];
+  const origin=e?e.origin:originOf(item);
   $('name').textContent=(e?`${e.path.join('/')}/${e.name}`:`${item.name} (${queue.length} left)`)+(origin?` · was in ${origin}`:'');
   await preview($('preview'),item);
 }
 async function next(){
   if(queue.length)return loadCurrent(queue[0]);
-  current=null;$('preview').textContent='Inbox is empty. Add files to _Inbox, then tap Sort.';
+  current=null;$('preview').textContent='Nothing left to sort here.';
   $('name').textContent='';$('form').classList.add('hidden');$('save').disabled=$('skip').disabled=true;
 }
 
@@ -267,7 +271,7 @@ $('save').onclick=()=>guard(async()=>{
   if(!sel.sport||!sel.year)return say('Tap a sport and a year first.');
   say('Saving…');
   const old=current.entry||null, from={path:current.path,name:current.name};
-  const key=[...from.path,from.name].join('/'), origin=old?old.origin:data.origin[key];
+  const origin=old?old.origin:originOf(from);
   const to=await move(from,[sel.sport,sel.year]);
   const entry={...to,sport:sel.sport,year:sel.year,people:[...sel.people],context:[...sel.context],origin};
   data.items=data.items.filter(i=>i!==old);data.items.push(entry);
@@ -283,7 +287,7 @@ $('undo').onclick=()=>guard(async()=>{
   const back=await move(last.entry,last.from.path);
   data.items=data.items.filter(i=>i!==last.entry);
   if(last.old)data.items.push({...last.old,...back});
-  else if(last.entry.origin)data.origin[[...back.path,back.name].join('/')]=last.entry.origin;
+  else if(last.entry.origin&&last.from.path[0]!=='@')data.origin[[...back.path,back.name].join('/')]=last.entry.origin;
   await persist();last=null;
   await scan();const i=queue.findIndex(x=>x.name===back.name);if(i>0)queue.unshift(...queue.splice(i,1));
   say('Undone.');await next();
@@ -332,7 +336,15 @@ document.querySelectorAll('[data-add]').forEach(b=>{
   b.onclick=go;input.onkeydown=e=>{if(e.key==='Enter')go()};
 });
 const tab=(t)=>{if(!busy)show(t)};
-$('tabSort').onclick=$('go').onclick=()=>tab('sort');$('tabFind').onclick=()=>tab('find');$('tabHome').onclick=()=>tab('home');
+$('tabSort').onclick=()=>tab('sort');$('go').onclick=()=>{if(busy)return;archive=null;last=null;show('sort')};
+$('direct').onclick=async()=>{
+  if(busy)return;
+  let h;try{h=await showDirectoryPicker({mode:'readwrite'})}catch(e){if(e.name!=='AbortError')say(e.message);return}
+  if(await root.resolve(h)!==null)return say('The archive must be a different folder, not the target folder or one inside it.');
+  if(!confirm('Each file you save will be moved out of the archive. Do you have a backup?'))return;
+  archive=h;last=null;say('Reading folders…');show('sort',true);
+  guard(async()=>{await scan();say('');await next()});
+};$('tabFind').onclick=()=>tab('find');$('tabHome').onclick=()=>tab('home');
 $('q').oninput=()=>search();document.querySelectorAll('.filters select').forEach(e=>e.onchange=()=>{limit=100;search()});
 $('gather').onclick=()=>guard(async()=>{
   let source;try{source=await showDirectoryPicker()}catch(e){if(e.name==='AbortError')return;throw e}
