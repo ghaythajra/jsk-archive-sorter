@@ -68,7 +68,7 @@ details p{margin-top:8px!important}
 </style>
 </head>
 <body>
-<header><b>JSK Sorter</b><nav><button id="tabHome">Folders</button><button id="tabSort">Sort</button><button id="tabFind">View results</button></nav></header>
+<header><b>JSK Sorter <small id="pending" style="font-weight:400;opacity:.8"></small></b><nav><button id="tabHome">Folders</button><button id="tabSort">Sort</button><button id="tabFind">View results</button></nav></header>
 <div id="msg" class="hidden" role="status"></div>
 <main>
   <section id="start">
@@ -117,6 +117,10 @@ details p{margin-top:8px!important}
 const $=id=>document.getElementById(id);
 const INDEX='jsk-index.json', FIELDS=['sport','year','people','context'], MULTI=['people','context'];
 let archive=null, root, data, queue=[], current=null, url=null, last=null, busy=false;
+let instant=true, jobs=Promise.resolve(), pending=0, unsaved=0, scanned=null;
+const moving=new Set(), keyOf=i=>[...i.path,i.name].join('/');
+const badge=()=>{$('pending').textContent=pending?`Moving ${pending}…`:''};
+addEventListener('beforeunload',e=>{if(pending){e.preventDefault();e.returnValue=''}});
 const sel={sport:'',year:'',people:new Set(),context:new Set()};
 const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
 const clean=s=>s.replace(/[\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').replace(/^\.+|\.+$/g,'').trim();
@@ -129,7 +133,7 @@ function idb(mode,fn){return new Promise((ok,no)=>{const r=indexedDB.open('jsk',
 
 async function openRoot(h){
   if(h.requestPermission && await h.requestPermission({mode:'readwrite'})!=='granted') return say('Permission is needed to move files.');
-  root=h;archive=null;
+  await jobs;root=h;archive=null;queue=[];scanned=null;
   let text=null;
   try{text=await (await (await root.getFileHandle(INDEX)).getFile()).text()}catch(e){if(e.name!=='NotFoundError')throw e}
   if(text){try{data=JSON.parse(text)}catch{return say('jsk-index.json is damaged. Restore a copy before continuing; nothing was changed.')}}
@@ -141,12 +145,13 @@ async function openRoot(h){
 
 const originOf=i=>i.path[0]==='@'?[archive.name,...i.path.slice(1),i.name].join('/'):data.origin[[...i.path,i.name].join('/')];
 async function scan(){
-  queue=[];
+  queue=[];let found=0;
   const inbox=archive||await root.getDirectoryHandle('_Inbox',{create:true});
   async function walk(dir,path){for await(const [name,h] of dir.entries()){
     if(name.startsWith('.'))continue;
-    if(h.kind==='directory'){if(!await h.isSameEntry(root))await walk(h,[...path,name])}else queue.push({path,name})}}
+    if(h.kind==='directory'){if(!await h.isSameEntry(root))await walk(h,[...path,name])}else{queue.push({path,name});if(++found%200===0)say(`Reading folders… ${found} files`)}}}
   await walk(inbox,[archive?'@':'_Inbox']);
+  queue=queue.filter(i=>!moving.has(keyOf(i)));scanned=archive||'inbox';if(found>=200)say('');
   for(let i=queue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[queue[i],queue[j]]=[queue[j],queue[i]]}
 }
 
@@ -166,9 +171,9 @@ async function copyInto(file,dest,wanted){
 }
 
 // pull every file out of every level of the archive into _Inbox
-async function gather(source,moving){
+async function gather(source,removing){
   if(await root.resolve(source)!==null)return say('The archive must be a different folder, not the target folder or one inside it.');
-  if(moving && await source.requestPermission({mode:'readwrite'})!=='granted')return say('Permission is needed to move files.');
+  if(removing && await source.requestPermission({mode:'readwrite'})!=='granted')return say('Permission is needed to move files.');
   const inbox=await root.getDirectoryHandle('_Inbox',{create:true}), list=[];
   async function walk(dir,path){for await(const [name,h] of dir.entries()){
     if(name.startsWith('.'))continue;
@@ -184,19 +189,28 @@ async function gather(source,moving){
       if(done.has(key)){skipped++;continue}
       const name=await copyInto(file,inbox,f.name);
       data.gathered.push(key);done.add(key);data.origin['_Inbox/'+name]=origin;added++;
-      if(moving)await f.dir.removeEntry(f.name);
+      if(removing)await f.dir.removeEntry(f.name);
       if(added%25===0)await persist();
     }catch(e){console.error(e);failed.push(f.name);if(e.name==='QuotaExceededError')break}
   }
   await persist();
-  say(`${added} file(s) ${moving?'moved':'copied'} to _Inbox, ${skipped} already gathered.`+(failed.length?` ${failed.length} failed: ${failed.slice(0,5).join(', ')}`:''));
+  say(`${added} file(s) ${removing?'moved':'copied'} to _Inbox, ${skipped} already gathered.`+(failed.length?` ${failed.length} failed: ${failed.slice(0,5).join(', ')}`:''));
 }
 
 // copy, check the size, and only then remove the original
 async function move(from,to){
   const src=await dirFor(from.path), file=await (await src.getFileHandle(from.name)).getFile();
   if(from.path.join('/')===to.join('/'))return {path:from.path,name:from.name};
-  const name=await copyInto(file,await dirFor(to,true),from.name);
+  const dest=await dirFor(to,true), handle=await src.getFileHandle(from.name);
+  if(handle.move&&instant){
+    const name=await freeName(dest,from.name);
+    try{
+      await handle.move(dest,name);
+      if((await (await dest.getFileHandle(name)).getFile()).size===file.size)return {path:to,name};
+    }catch(e){console.warn('instant move unavailable',e)}
+    instant=false;
+  }
+  const name=await copyInto(file,dest,from.name);
   await src.removeEntry(from.name);
   return {path:to,name};
 }
@@ -248,15 +262,19 @@ async function fingerprint(file){
 const distance=(a,b)=>{let n=0;for(let i=0;i<a.length;i++)if(a[i]!==b[i])n++;return n};
 const ALIASES={football:['football','foot','soccer','كرة القدم'],handball:['handball','hand','hand ball','كرة اليد'],
   basketball:['basketball','basket','basket ball','كرة السلة'],volleyball:['volleyball','volley','كرة الطايرة','الكرة الطايرة','كرة الطائرة']};
-const words=t=>' '+norm(t).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+const words=t=>' '+norm(t).replace(/(\p{L})(\d)/gu,'$1 $2').replace(/(\d)(\p{L})/gu,'$1 $2').replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
 const folderOf=o=>o?o.slice(0,o.lastIndexOf('/')):'';
 
+// 199798, 20032004, 1997-98, 1997 1998, 97-98 and single years
 function yearIn(text){
-  const m=[...text.matchAll(/(?<!\d)(19[2-9]\d|20[0-4]\d)(?:\s?[-_]\s?(\d{4}|\d{2}))?(?!\d)/g)].pop();
-  if(!m)return;
-  if(!m[2])return m[1];
-  const a=+m[1], b=m[2].length===4?+m[2]:+m[2]===(a+1)%100?a+1:0;
-  return b===a+1?`${a}-${b}`:m[1];
+  let best;
+  for(const m of text.matchAll(/(?<!\d)(19[2-9]\d|20[0-4]\d)(?:[\s_.-]{0,3}(\d{4}|\d{2}))?(?!\d)/g)){
+    const a=+m[1], b=!m[2]?0:m[2].length===4?+m[2]:+m[2]===(a+1)%100?a+1:0;
+    best=b===a+1?`${a}-${b}`:m[1];
+  }
+  if(best)return best;
+  const s=text.match(/(?<!\d)([4-9]\d)[_.-](\d\d)(?!\d|[_.-]\d)/);
+  if(s&&+s[2]===(+s[1]+1)%100)return `19${s[1]}-${+s[1]===99?2000:'19'+s[2]}`;
 }
 
 function suggest(item,hash){
@@ -268,7 +286,7 @@ function suggest(item,hash){
   }
   const origin=originOf(item)||item.name, parts=origin.split('/'), file=parts.pop().replace(/\.[^.]+$/,'');
   // dates in camera and chat app file names are when it was saved, not when it happened
-  const camera=/^(img|vid|pxl|dsc|screenshot|fb_img|signal|whatsapp|received|snapchat|doc-)|\d{8}/i.test(file);
+  const camera=/^(img|vid|pxl|dsc|screenshot|fb_img|signal|whatsapp|received|snapchat|doc-)|(?<!\d)(19|20)\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/i.test(file);
   const texts=[...parts,...(camera?[]:[file])], all=words(texts.join(' / '));
   const has=v=>norm(v).length>2&&all.includes(words(v));
   for(const t of [...texts].reverse()){const y=yearIn(t);if(y){out.year=y;break}}
@@ -370,27 +388,42 @@ async function guard(fn){
 
 $('save').onclick=()=>guard(async()=>{
   if(!sel.sport||!sel.year)return say('Tap a sport and a year first.');
-  say('Saving…');
-  const old=current.entry||null, from={path:current.path,name:current.name};
-  const origin=old?old.origin:originOf(from);
-  const to=await move(from,[sel.sport,sel.year]);
-  const entry={...to,sport:sel.sport,year:sel.year,people:[...sel.people],context:[...sel.context],origin,hash:current.hash||old?.hash};
-  data.items=data.items.filter(i=>i!==old);data.items.push(entry);
-  await persist();
-  last={entry,from,old};
-  if(!old)queue=queue.filter(x=>x!==current);
-  say('Saved to '+to.path.join('/'));
-  if(old)show('find');else await next();
+  const item=current, old=item.entry||null, from={path:item.path,name:item.name};
+  const tags={sport:sel.sport,year:sel.year,people:[...sel.people],context:[...sel.context]};
+  const origin=old?old.origin:originOf(from), hash=item.hash||old?.hash;
+  const work=async()=>{
+    const to=await move(from,[tags.sport,tags.year]);
+    const entry={...to,...tags,origin,hash};
+    data.items=data.items.filter(i=>i!==old);data.items.push(entry);
+    last={entry,from,old};unsaved++;
+  };
+  if(old){say('Saving…');await jobs;await work();await flush(true);say('Saved.');show('find');return}
+  queue=queue.filter(x=>x!==item);moving.add(keyOf(from));pending++;badge();say('');
+  // show the next file right away; the move finishes behind it
+  jobs=jobs.then(async()=>{
+    try{await work();await flush(pending===1)}
+    catch(e){console.error(e);queue.push(item);say(`Could not save ${from.name}: ${e.message}. It is back in the list.`)}
+    finally{pending--;moving.delete(keyOf(from));badge()}
+  });
+  await next();
 });
+// rewriting the records takes time, so do it every few files and whenever idle
+async function flush(idle){
+  if(!unsaved||(!idle&&unsaved<5))return;
+  await persist();unsaved=0;
+}
 
 $('undo').onclick=()=>guard(async()=>{
+  await jobs;
   if(!last)return say('Nothing to undo.');
+  const last_was_edit=!!last.old;
   const back=await move(last.entry,last.from.path);
   data.items=data.items.filter(i=>i!==last.entry);
   if(last.old)data.items.push({...last.old,...back});
   else if(last.entry.origin&&last.from.path[0]!=='@')data.origin[[...back.path,back.name].join('/')]=last.entry.origin;
   await persist();last=null;
-  await scan();const i=queue.findIndex(x=>x.name===back.name);if(i>0)queue.unshift(...queue.splice(i,1));
+  queue=queue.filter(x=>keyOf(x)!==keyOf(back));
+  if(!last_was_edit)queue.unshift({path:back.path,name:back.name});
   say('Undone.');await next();
 });
 
@@ -461,7 +494,7 @@ function show(tab,keep){
     options($('f-sport'),'All sports',v.sport);options($('f-year'),'All years',[...v.year].sort());
     options($('f-people'),'Anyone',[...v.people].sort());options($('f-context'),'Any context',[...v.context].sort());
     options($('f-type'),'All types',[...Object.keys(TYPES),'Other']);options($('f-era'),'All eras',[...new Set(data.items.map(eraOf))].sort());search()}
-  else if(tab==='sort'&&!keep)guard(async()=>{await scan();await next()});
+  else if(tab==='sort'&&!keep)guard(async()=>{if(!queue.length||scanned!==(archive||'inbox')){await jobs;await scan()}await next()});
 }
 
 document.querySelectorAll('[data-add]').forEach(b=>{
@@ -469,14 +502,14 @@ document.querySelectorAll('[data-add]').forEach(b=>{
   b.onclick=go;input.onkeydown=e=>{if(e.key==='Enter')go()};
 });
 const tab=(t)=>{if(!busy)show(t)};
-$('tabSort').onclick=()=>tab('sort');$('go').onclick=()=>{if(busy)return;archive=null;last=null;show('sort')};
+$('tabSort').onclick=()=>tab('sort');$('go').onclick=()=>{if(busy)return;archive=null;last=null;queue=[];show('sort')};
 async function startDirect(h){
   if(await root.resolve(h)!==null)return say('The archive must be a different folder, not the target folder or one inside it.');
   if(await h.requestPermission({mode:'readwrite'})!=='granted')return say('Permission is needed to move files.');
   if(!confirm('Each file you save will be moved out of the archive. Do you have a backup?'))return;
   archive=h;last=null;try{await idb('readwrite',st=>st.put(h,'archive'))}catch{}
   offerArchive();say('Reading folders…');show('sort',true);
-  guard(async()=>{await scan();say('');await next()});
+  guard(async()=>{await jobs;await scan();say('');await next()});
 }
 function offerArchive(){
   idb('readonly',st=>st.get('archive')).then(h=>{if(!h)return;
