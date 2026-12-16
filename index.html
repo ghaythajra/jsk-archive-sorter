@@ -59,6 +59,12 @@ summary{cursor:pointer;color:var(--mute);min-height:32px}
 details p{margin-top:8px!important}
 .hidden{display:none!important}
 #msg{margin:10px 12px 0;padding:10px 14px;background:var(--hint);border-radius:14px;font-size:14px}
+#charts h3{margin:14px 0 6px}
+#charts .list{max-height:230px;overflow:auto}
+#charts button{display:grid;grid-template-columns:92px 1fr 44px;gap:8px;align-items:center;width:100%;border:0;background:none;padding:2px 0;min-height:32px;border-radius:8px;font-size:13px;text-align:left}
+#charts button.on{background:var(--soft);color:var(--ink);font-weight:700}
+#charts i{display:block;height:12px;background:var(--g);border-radius:0 4px 4px 0;min-width:2px}
+#charts b{text-align:right;font-weight:500}
 </style>
 </head>
 <body>
@@ -98,9 +104,9 @@ details p{margin-top:8px!important}
   <section id="find" class="hidden">
     <div class="filters">
       <input id="q" placeholder="Search names, context, file">
-      <select id="f-sport"></select><select id="f-year"></select><select id="f-people"></select><select id="f-context"></select><select id="f-type"></select>
+      <select id="f-sport"></select><select id="f-year"></select><select id="f-era"></select><select id="f-people"></select><select id="f-context"></select><select id="f-type"></select>
     </div>
-    <div id="count"></div><div id="results"></div>
+    <div id="count"></div><details class="card" open><summary>Graphs (tap a bar to filter)</summary><div id="charts"></div></details><div id="results"></div>
   </section>
 </main>
 <footer id="bar" class="hidden"><button id="undo">Undo</button><button id="skip">Skip</button><button id="save" class="on">Save and next</button></footer>
@@ -141,7 +147,7 @@ async function scan(){
     if(name.startsWith('.'))continue;
     if(h.kind==='directory'){if(!await h.isSameEntry(root))await walk(h,[...path,name])}else queue.push({path,name})}}
   await walk(inbox,[archive?'@':'_Inbox']);
-  queue.sort((a,b)=>[...a.path,a.name].join('/').localeCompare([...b.path,b.name].join('/'),undefined,{numeric:true}));
+  for(let i=queue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[queue[i],queue[j]]=[queue[j],queue[i]]}
 }
 
 async function dirFor(path,create){let d=root;if(path[0]==='@'){d=archive;path=path.slice(1)}for(const p of path)d=await d.getDirectoryHandle(p,{create});return d}
@@ -399,12 +405,31 @@ function options(el,label,values){
 }
 const TYPES={Images:/\.(jpe?g|png|gif|webp|heic|bmp)$/i,Videos:/\.(mp4|mov|3gp|mkv|webm|avi)$/i,Documents:/\.(pdf|docx?|xlsx?|pptx?|txt)$/i};
 let limit=100;
+const eraOf=i=>/^(19|20)\d\d/.test(i.year)?i.year.slice(0,3)+'0s':'Unknown';
+const typeOf=i=>Object.keys(TYPES).find(t=>TYPES[t].test(i.name))||'Other';
+function charts(hits){
+  const box=$('charts');box.textContent='';
+  for(const [title,id,get,byName] of [['Type','type',typeOf],['Sport','sport',i=>i.sport],['Year','year',i=>i.year,true],['Era','era',eraOf,true]]){
+    const count=new Map();hits.forEach(i=>count.set(get(i),(count.get(get(i))||0)+1));
+    const rows=[...count].sort(byName?(a,b)=>a[0].localeCompare(b[0]):(a,b)=>b[1]-a[1]), max=Math.max(...count.values());
+    const h=document.createElement('h3');h.textContent=title;
+    const list=document.createElement('div');list.className='list';
+    for(const [label,n] of rows){
+      const b=document.createElement('button'), name=document.createElement('span'), track=document.createElement('span'), bar=document.createElement('i'), num=document.createElement('b');
+      name.textContent=label;bar.style.width=n/max*100+'%';num.textContent=n;track.append(bar);b.append(name,track,num);
+      const select=$('f-'+id);if(select.value===label)b.className='on';
+      b.onclick=()=>{if(![...select.options].some(o=>o.value===label))return;select.value=select.value===label?'':label;limit=100;search()};
+      list.append(b);
+    }
+    if(rows.length)box.append(h,list);
+  }
+}
 function search(){
-  const words=norm($('q').value).split(' ').filter(Boolean), [s,y,p,c,t]=['sport','year','people','context','type'].map(f=>$('f-'+f).value);
-  const hits=data.items.filter(i=>(!s||i.sport===s)&&(!y||i.year===y)&&(!p||i.people.includes(p))&&(!c||i.context.includes(c))&&(!t||TYPES[t].test(i.name))&&
+  const words=norm($('q').value).split(' ').filter(Boolean), [s,y,p,c,t,era]=['sport','year','people','context','type','era'].map(f=>$('f-'+f).value);
+  const hits=data.items.filter(i=>(!s||i.sport===s)&&(!y||i.year===y)&&(!p||i.people.includes(p))&&(!c||i.context.includes(c))&&(!t||typeOf(i)===t)&&(!era||eraOf(i)===era)&&
     words.every(w=>norm([i.name,i.sport,i.year,i.origin||'',...i.people,...i.context].join(' ')).includes(w)));
   const box=$('results');box.textContent='';$('count').textContent=`${hits.length} item(s)`;
-  thumbs.disconnect();
+  thumbs.disconnect();charts(hits);
   for(const i of hits.slice(0,limit)){
     const b=document.createElement('button');b.className='row';
     const t=document.createElement('div');t.className='thumb';t.textContent=i.name.split('.').pop().slice(0,4);
@@ -435,7 +460,7 @@ function show(tab,keep){
   if(tab==='find'){const v=data.vocab;
     options($('f-sport'),'All sports',v.sport);options($('f-year'),'All years',[...v.year].sort());
     options($('f-people'),'Anyone',[...v.people].sort());options($('f-context'),'Any context',[...v.context].sort());
-    options($('f-type'),'All types',Object.keys(TYPES));search()}
+    options($('f-type'),'All types',[...Object.keys(TYPES),'Other']);options($('f-era'),'All eras',[...new Set(data.items.map(eraOf))].sort());search()}
   else if(tab==='sort'&&!keep)guard(async()=>{await scan();await next()});
 }
 
